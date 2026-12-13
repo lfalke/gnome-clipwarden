@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.clipwarden"
+          path="/org/gnome/shell/extensions/clipwarden/">
+
+    <!-- General -->
+    <key name="toggle-popup" type="as">
+      <default><![CDATA[['<Super><Shift>v']]]></default>
+      <summary>Shortcut to open the history popup</summary>
+    </key>
+    <key name="show-indicator" type="b">
+      <default>true</default>
+      <summary>Show the icon in the top bar</summary>
+    </key>
+    <key name="paused" type="b">
+      <default>false</default>
+      <summary>Do not record new copies</summary>
+    </key>
+
+    <!-- History limits -->
+    <key name="history-size" type="i">
+      <range min="1" max="1000"/>
+      <default>100</default>
+      <summary>Maximum number of unpinned entries</summary>
+    </key>
+    <key name="history-ttl-minutes" type="i">
+      <range min="0" max="10080"/>
+      <default>720</default>
+      <summary>Remove unpinned entries this many minutes after last use (0 = never)</summary>
+    </key>
+    <key name="max-text-kb" type="i">
+      <range min="1" max="16384"/>
+      <default>512</default>
+      <summary>Ignore text copies larger than this (KiB)</summary>
+    </key>
+
+    <!-- Clipboard clearing -->
+    <key name="clipboard-clear-seconds" type="i">
+      <range min="0" max="86400"/>
+      <default>300</default>
+      <summary>Empty the clipboard this many seconds after a copy (0 = never)</summary>
+    </key>
+    <key name="sensitive-clear-seconds" type="i">
+      <range min="0" max="3600"/>
+      <default>30</default>
+      <summary>Same, for secrets and sensitive-looking copies (0 = never)</summary>
+    </key>
+
+    <!-- Secrets -->
+    <key name="honour-secret-hint" type="b">
+      <default>true</default>
+      <summary>Never record copies a password manager flags as secret</summary>
+    </key>
+    <key name="conceal-sensitive" type="b">
+      <default>true</default>
+      <summary>Hide text that looks like a password, key or token</summary>
+    </key>
+    <key name="sensitive-ttl-seconds" type="i">
+      <range min="0" max="86400"/>
+      <default>120</default>
+      <summary>Remove hidden entries this many seconds after last use (0 = normal limit)</summary>
+    </key>
+    <key name="clear-on-lock" type="b">
+      <default>false</default>
+      <summary>Clear the unpinned history when the screen locks</summary>
+    </key>
+
+    <!-- Images -->
+    <key name="capture-images" type="b">
+      <default>true</default>
+      <summary>Record copied images</summary>
+    </key>
+    <key name="max-image-mb" type="i">
+      <range min="1" max="256"/>
+      <default>16</default>
+      <summary>Ignore images larger than this (MiB)</summary>
+    </key>
+    <key name="image-budget-mb" type="i">
+      <range min="1" max="4096"/>
+      <default>64</default>
+      <summary>Total memory for unpinned images (MiB); oldest are dropped first</summary>
+    </key>
+
+    <!-- Exclusions -->
+    <key name="excluded-apps" type="as">
+      <default>['keepassxc']</default>
+      <summary>Apps whose copies are never recorded (app id, WM class or name)</summary>
+    </key>
+    <key name="exclusion-patterns" type="as">
+      <default>[]</default>
+      <summary>Regular expressions; matching text is never recorded</summary>
+    </key>
+  </schema>
+</schemalist>
