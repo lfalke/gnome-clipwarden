@@ -32,6 +32,7 @@ import {Popup} from './lib/popup.js';
 const THUMB_PX = 112;     // stored thumbnail, longest side (device pixels)
 const PREVIEW_PX = 900;   // stored preview, longest side (device pixels)
 const MENU_RECENT = 5;    // recent copies shown in the panel menu
+const PAUSE_CHOICES = [[5, 'For 5 minutes'], [15, 'For 15 minutes'], [60, 'For 1 hour'], [0, 'Until resumed']];
 
 // Looks like PopupSeparatorMenuItem, which the menu hides automatically
 // when it follows a section that was empty when the menu was built.
@@ -73,9 +74,14 @@ class ClipwardenIndicator extends PanelMenu.Button {
         open.connect('activate', () => ext.popup.open());
         this.menu.addMenuItem(open);
 
-        this._pause = new PopupMenu.PopupSwitchMenuItem('Pause capturing', false);
-        this._pause.connect('toggled', (_item, state) => ext.setPaused(state));
+        this._pause = new PopupMenu.PopupSubMenuMenuItem('Pause capturing');
+        for (const [minutes, label] of PAUSE_CHOICES) {
+            this._pause.menu.addAction(label, () => ext.setPaused(true, minutes));
+        }
         this.menu.addMenuItem(this._pause);
+        this._resume = new PopupMenu.PopupMenuItem('Resume capturing');
+        this._resume.connect('activate', () => ext.setPaused(false));
+        this.menu.addMenuItem(this._resume);
 
         const clear = new PopupMenu.PopupMenuItem('Clear history (keeps pinned)');
         clear.connect('activate', () => ext.clearHistory());
@@ -150,7 +156,10 @@ class ClipwardenIndicator extends PanelMenu.Button {
     sync() {
         const paused = this._ext.isPaused();
         this._icon.icon_name = paused ? 'media-playback-pause-symbolic' : 'edit-paste-symbolic';
-        this._pause.setToggleState(paused);
+        this._pause.visible = !paused;
+        this._resume.visible = paused;
+        const until = this._ext.pausedUntilText();
+        this._resume.label.text = until ? `Resume capturing (paused until ${until})` : 'Resume capturing';
     }
 });
 
@@ -160,6 +169,7 @@ export default class ClipwardenExtension extends Extension {
         this._history = new History();
         this._expiryId = 0;
         this._clearId = 0;
+        this._pauseId = 0;
         this._clearSource = null;
         this._clearAt = 0;
         this._ownSensitive = false;
@@ -173,6 +183,7 @@ export default class ClipwardenExtension extends Extension {
             this._settings.connect('changed', (_s, key) => this._onSettingChanged(key)),
         ];
         this._syncIndicator();
+        this._syncPause();
 
         this._clipboard = new ClipboardMonitor(source => this._onOwnerChanged(source));
 
@@ -204,6 +215,7 @@ export default class ClipwardenExtension extends Extension {
         this._settingsIds.forEach(id => this._settings.disconnect(id));
         this._clipboard.destroy();
         this._removeSource('_expiryId');
+        this._removeSource('_pauseId');
         this._cancelClear();
 
         this.popup.destroy();
@@ -214,6 +226,7 @@ export default class ClipwardenExtension extends Extension {
         this._history.clear({includePinned: true}).forEach(e => this._release(e));
         this._history = null;
         this._clipboard = null;
+        this._interface = null;
         this._settings = null;
     }
 
@@ -261,11 +274,31 @@ export default class ClipwardenExtension extends Extension {
     }
 
     isPaused() {
-        return this._settings.get_boolean('paused');
+        if (!this._settings.get_boolean('paused'))
+            return false;
+        const until = this._settings.get_int64('paused-until');
+        return until === 0 || Date.now() / 1000 < until; // a missed timer still ends the pause
     }
 
-    setPaused(paused) {
+    // Pauses for `minutes`, or until resumed when 0.
+    setPaused(paused, minutes = 0) {
+        const until = paused && minutes > 0 ? Math.round(Date.now() / 1000) + minutes * 60 : 0;
+        this._settings.set_int64('paused-until', until);
         this._settings.set_boolean('paused', paused);
+    }
+
+    // "14:35" while a timed pause runs, else null.
+    pausedUntilText() {
+        const until = this._settings.get_int64('paused-until');
+        if (!this.isPaused() || until === 0)
+            return null;
+        const twelveHour = this._interfaceSettings().get_string('clock-format') === '12h';
+        return Fmt.clockTime(until, twelveHour);
+    }
+
+    _interfaceSettings() {
+        this._interface ??= new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        return this._interface;
     }
 
     togglePaused() {
@@ -328,7 +361,8 @@ export default class ClipwardenExtension extends Extension {
             return;
 
         const concealed = secret ||
-            (this._settings.get_boolean('conceal-sensitive') && Filters.looksSensitive(text));
+            (this._settings.get_boolean('conceal-sensitive') &&
+                Filters.looksSensitive(text, this._settings.get_strv('disabled-detectors')));
         if (concealed && !secret)
             this._scheduleClear(source, true); // shorter timeout now that we know
 
@@ -440,6 +474,31 @@ export default class ClipwardenExtension extends Extension {
         this._clearSource = null;
     }
 
+    // Ends a timed pause at its time. Also clears a stale end time once the
+    // pause is over, however it ended.
+    _syncPause() {
+        this._removeSource('_pauseId');
+        const paused = this._settings.get_boolean('paused');
+        const until = this._settings.get_int64('paused-until');
+        if (!paused) {
+            if (until !== 0)
+                this._settings.set_int64('paused-until', 0);
+            return;
+        }
+        if (until === 0)
+            return;
+        const secs = Math.ceil(until - Date.now() / 1000);
+        if (secs <= 0) {
+            this._settings.set_boolean('paused', false);
+            return;
+        }
+        this._pauseId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, secs, () => {
+            this._pauseId = 0;
+            this._syncPause(); // unpauses, or re-arms if woken early
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     _scheduleExpiry() {
         this._removeSource('_expiryId');
         const next = this._history.nextExpiry(this._limits());
@@ -505,8 +564,10 @@ export default class ClipwardenExtension extends Extension {
     }
 
     _onSettingChanged(key) {
-        if (key === 'paused') {
+        if (key === 'paused' || key === 'paused-until') {
+            this._syncPause();
             this._indicator?.sync();
+            this.popup?.syncPaused();
         } else if (key === 'show-indicator') {
             this._syncIndicator();
         } else if (['history-size', 'history-ttl-minutes', 'sensitive-ttl-seconds',
@@ -536,6 +597,7 @@ export default class ClipwardenExtension extends Extension {
                 this._armClear();
         }
         this._applyLimits(); // prunes and reschedules expiry
+        this._syncPause();
     }
 
     _onSessionUpdated() {

@@ -5,6 +5,7 @@ import {History} from '../lib/history.js';
 import * as F from '../lib/filters.js';
 import * as Fmt from '../lib/format.js';
 import * as Png from '../lib/png.js';
+import * as D from '../lib/duration.js';
 
 let failures = 0, count = 0;
 function test(name, fn) {
@@ -194,6 +195,76 @@ test('app exclusion', () => {
     eq(F.isAppExcluded(term, ['org.gnome.Ptyxis']), true);
     eq(F.isAppExcluded(term, ['ptyx']), false);
     eq(F.isAppExcluded(null, ['x']), false);
+});
+
+test('disabled detectors', () => {
+    const gh = 'ghp_abcdefghijklmnopqrstuvwxyz0123456789';
+    eq(F.looksSensitive(gh, ['github']), true, 'still looks random');
+    eq(F.looksSensitive(gh, ['github', F.RANDOM_ID]), false);
+    eq(F.looksSensitive('glpat-xxxxxxxxxxxxxxxxxxxx', ['gitlab']), false);
+    eq(F.looksSensitive(gh, ['gitlab']), true);
+    eq(F.looksSensitive('q7#Lm2$vX9pR4!tZw8Kd', [F.RANDOM_ID]), false);
+    eq(F.looksSensitive('github_pat_' + 'a'.repeat(40), []), true);
+    eq(new Set(F.SECRET_FORMATS.map(f => f.id)).size, F.SECRET_FORMATS.length, 'unique ids');
+});
+
+// --- Durations ---
+test('duration ladder', () => {
+    const s = D.ladder(86400);
+    eq(s.slice(0, 3), [0, 5, 10]);
+    eq(s.slice(11, 15), [55, 60, 120, 180]);
+    const after = v => s[s.indexOf(v) + 1];
+    eq(after(540), 600, '9 → 10 min');
+    eq(after(600), 900, '10 → 15 min');
+    eq(after(3300), 3600, '55 → 60 min');
+    eq(after(3600), 4500, '1 h → 1 h 15');
+    eq(after(9900), 10800, '2 h 45 → 3 h');
+    eq(after(10800), 14400, '3 h → 4 h');
+    eq(s[s.length - 1], 86400);
+    const m = D.ladder(10080 * 60, 60);
+    eq(m.slice(0, 3), [0, 60, 120]);
+    eq(m.includes(43200), true, '12 h default');
+    eq(m.includes(86400 + 43200), true, '1 d 12 h');
+    eq(m[m.length - 1], 604800);
+    eq(D.ladder(100).slice(-2), [60, 100]);
+    eq(s[D.nearest(s, 42)], 40);
+    eq(s[D.nearest(s, 89)], 60);
+    eq(s[D.nearest(s, 1000)], 900, '17 min → 15 min');
+});
+
+test('duration format', () => {
+    eq(D.format(0, 'Never'), 'Never');
+    eq(D.format(45), '45 s');
+    eq(D.format(300), '5 min');
+    eq(D.format(3600), '1 h');
+    eq(D.format(4500), '1 h 15 min');
+    eq(D.format(86400), '1 d');
+    eq(D.format(93600), '1 d 2 h');
+});
+
+test('duration parse', () => {
+    eq(D.parse('90 s'), 90);
+    eq(D.parse('5 min'), 300);
+    eq(D.parse('5m'), 300);
+    eq(D.parse('1h30'), 5400);
+    eq(D.parse('1 h 15 min'), 4500);
+    eq(D.parse('2 d'), 172800);
+    eq(D.parse('1,5h'), 5400);
+    eq(D.parse('Never', 0, 'Never'), 0);
+    eq(D.parse('Same as others', 30, 'Same as others'), 0);
+    eq(D.parse('20', 45), 20, 'bare number in seconds');
+    eq(D.parse('20', 300), 1200, 'bare number in minutes');
+    eq(D.parse('2', 7200), 7200, 'bare number in hours');
+    eq(D.parse('5 parsecs'), null);
+    eq(D.parse('abc'), null);
+    eq(D.parse('5 min x'), null);
+});
+
+test('clock time', () => {
+    const t = new Date(2026, 11, 12, 14, 5).getTime() / 1000;
+    eq(Fmt.clockTime(t), '14:05');
+    eq(Fmt.clockTime(t, true), '2:05 PM');
+    eq(Fmt.clockTime(new Date(2026, 11, 12, 0, 30).getTime() / 1000, true), '12:30 AM');
 });
 
 // --- PNG ---

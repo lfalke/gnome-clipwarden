@@ -13,11 +13,14 @@ away from secrets and cleans up after itself.
 - **Secrets**: copies a password manager flags as secret
   (`x-kde-passwordManagerHint`, set by KeePassXC and others) are never read.
   Text that looks like a key, token or generated password is masked in the
-  list and removed sooner.
+  list and removed sooner. Each built-in check can be turned off in the
+  settings.
 - **Clipboard auto-clear**: the clipboard itself is emptied N seconds after a
   copy (shorter for secrets), unless something new was copied since.
 - **Limits**: maximum entries, expiry after last use, largest text/image,
   total memory for images. Pinned entries are exempt.
+- **Pause**: stop recording until resumed, or for 5 minutes, 15 minutes or an
+  hour from the panel menu.
 - **Pinned entries**: kept at the top, never expire. Also memory only, so
   they do not survive a logout.
 - **Excluded apps and patterns**: copies made while an excluded app has focus,
