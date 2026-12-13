@@ -8,6 +8,8 @@
 // extension. Copies flagged secret by a password manager are never read.
 
 import GObject from 'gi://GObject';
+import Clutter from 'gi://Clutter';
+import Pango from 'gi://Pango';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
@@ -22,12 +24,31 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {History} from './lib/history.js';
 import * as Filters from './lib/filters.js';
 import * as Images from './lib/images.js';
+import * as Fmt from './lib/format.js';
 import {fitSize} from './lib/png.js';
 import {ClipboardMonitor, pickTextMime, pickImageMime} from './lib/clipboard.js';
 import {Popup} from './lib/popup.js';
 
 const THUMB_PX = 112;     // stored thumbnail, longest side (device pixels)
 const PREVIEW_PX = 900;   // stored preview, longest side (device pixels)
+const MENU_RECENT = 5;    // recent copies shown in the panel menu
+
+// Looks like PopupSeparatorMenuItem, which the menu hides automatically
+// when it follows a section that was empty when the menu was built.
+function separatorItem() {
+    const item = new PopupMenu.PopupBaseMenuItem({
+        style_class: 'popup-separator-menu-item',
+        reactive: false,
+        can_focus: false,
+    });
+    item.add_child(new St.Widget({
+        style_class: 'popup-separator-menu-item-separator',
+        x_expand: true,
+        y_expand: true,
+        y_align: Clutter.ActorAlign.CENTER,
+    }));
+    return item;
+}
 
 const Indicator = GObject.registerClass(
 class ClipwardenIndicator extends PanelMenu.Button {
@@ -36,6 +57,17 @@ class ClipwardenIndicator extends PanelMenu.Button {
         this._ext = ext;
         this._icon = new St.Icon({style_class: 'system-status-icon'});
         this.add_child(this._icon);
+
+        // Filled each time the menu opens, emptied when it closes, so the
+        // menu holds no clipboard content while closed.
+        this._recent = new PopupMenu.PopupMenuSection();
+        this.menu.addMenuItem(this._recent);
+        this.menu.connect('open-state-changed', (_menu, isOpen) => {
+            if (isOpen)
+                this._fillRecent();
+            else
+                this._recent.removeAll();
+        });
 
         const open = new PopupMenu.PopupMenuItem('Show history');
         open.connect('activate', () => ext.popup.open());
@@ -55,6 +87,64 @@ class ClipwardenIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(prefs);
 
         this.sync();
+    }
+
+    _fillRecent() {
+        this._recent.removeAll();
+        const recent = this._ext.entries()
+            .slice() // list() puts pinned first; here only recency counts
+            .sort((a, b) => b.lastUsed - a.lastUsed)
+            .slice(0, MENU_RECENT);
+        if (recent.length === 0) {
+            const empty = new PopupMenu.PopupMenuItem('Clipboard history is empty');
+            empty.sensitive = false;
+            this._recent.addMenuItem(empty);
+        } else {
+            const now = Date.now();
+            for (const entry of recent)
+                this._recent.addMenuItem(this._recentItem(entry, now));
+        }
+        this._recent.addMenuItem(separatorItem());
+    }
+
+    _recentItem(entry, now) {
+        const item = new PopupMenu.PopupBaseMenuItem();
+        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+        let text;
+        if (entry.kind === 'image' && entry.thumb) {
+            // Fit into 32×20 logical pixels.
+            const fit = Math.min(1, 32 * scale / entry.thumb.width, 20 * scale / entry.thumb.height);
+            item.add_child(new St.Widget({
+                style_class: 'clipwarden-menu-thumb',
+                content: entry.thumb.content,
+                width: Math.round(entry.thumb.width * fit),
+                height: Math.round(entry.thumb.height * fit),
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+            text = `Image ${entry.width}×${entry.height}`;
+        } else {
+            item.add_child(new St.Icon({
+                icon_name: entry.concealed ? 'dialog-password-symbolic' : 'edit-paste-symbolic',
+                style_class: 'popup-menu-icon',
+            }));
+            text = entry.concealed ? Fmt.mask(entry.text) : Fmt.oneLine(entry.text, 60);
+        }
+        const label = new St.Label({
+            text,
+            style_class: 'clipwarden-menu-label',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        item.add_child(label);
+        item.label_actor = label;
+        item.add_child(new St.Label({
+            text: `${Fmt.age(now - entry.lastUsed)} ago`,
+            style_class: 'clipwarden-menu-age',
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        item.connect('activate', () => this._ext.activate(entry));
+        return item;
     }
 
     sync() {

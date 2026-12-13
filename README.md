@@ -6,6 +6,7 @@ away from secrets and cleans up after itself.
 - **Popup** (`Super+Shift+V`): search, list on the left, full preview of text
   or image on the right. Keyboard driven: `↑↓` select, `↵` copy, `Ctrl+P` pin,
   `Ctrl+R` reveal a hidden entry, `Shift+Del` remove, `Esc` close.
+- **Panel menu**: the 5 most recent copies, click one to copy it again.
 - **Memory only**: text and images live in gnome-shell's memory and are gone
   after logout, a shell restart or disabling the extension. Nothing is written
   to disk, not even a cache.

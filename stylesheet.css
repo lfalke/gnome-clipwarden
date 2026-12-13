@@ -57,6 +57,10 @@
   color: #ffffff;
 }
 
+.clipwarden-icon-button:active {
+  background-color: rgba(255, 255, 255, 0.2);
+}
+
 .clipwarden-icon-button:checked {
   background-color: rgba(246, 211, 45, 0.25);
   color: #f6d32d;
@@ -92,6 +96,7 @@
   border-radius: 8px;
   padding: 4px 6px 4px 10px;
   color: #f2f2f2;
+  spacing: 2px;
 }
 
 .clipwarden-row:hover {
@@ -105,6 +110,10 @@
 .clipwarden-row-box {
   spacing: 8px;
   min-height: 30px;
+}
+
+.clipwarden-row .clipwarden-icon-button {
+  margin-left: 2px;
 }
 
 .clipwarden-row-label {
@@ -153,6 +162,30 @@
 .clipwarden-preview-meta {
   font-size: 0.8em;
   color: rgba(255, 255, 255, 0.5);
+}
+
+.clipwarden-tooltip {
+  background-color: rgba(20, 20, 24, 0.95);
+  color: #f2f2f2;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.85em;
+}
+
+/* Recent copies in the panel menu */
+.clipwarden-menu-thumb {
+  border-radius: 3px;
+}
+
+.clipwarden-menu-label {
+  max-width: 22em;
+}
+
+.clipwarden-menu-age {
+  font-size: 0.85em;
+  color: rgba(255, 255, 255, 0.5);
+  padding-left: 12px;
 }
 
 .clipwarden-footer {

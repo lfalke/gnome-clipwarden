@@ -150,6 +150,8 @@ test('sensitive detection: positives', () => {
         '.q7#Lm2$vX9pR4!tZ',
         '~q7#Lm2$vX9pR4!tZ',
         'q7#Lm2@vX9pR4.tZw',
+        'ADS798jh1jad',
+        'k3Rt9pQ2xW7z',
     ])
         eq(F.looksSensitive(s), true, s);
 });
@@ -167,6 +169,12 @@ test('sensitive detection: negatives', () => {
         '~/.config/Some-App/settings2.json',
         './build/Release/app-x86_64.AppImage',
         'first.Last+tag2@sub.example.org',
+        'getUserName2',
+        'getHTTP2Client',
+        'fc54c7f3abe4',
+        '2026-12-11T14',
+        'Windows11Pro',
+        'iPhone15ProMax',
     ])
         eq(F.looksSensitive(s), false, s);
 });

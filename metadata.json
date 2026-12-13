@@ -3,6 +3,7 @@
   "name": "ClipWarden",
   "description": "Memory-only clipboard history with a searchable popup, pinned entries and image support. Never records copies a password manager flags as secret, hides sensitive-looking text and clears the clipboard after a timeout.",
   "shell-version": ["50"],
+  "url": "https://github.com/lfalke/gnome-clipwarden",
   "settings-schema": "org.gnome.shell.extensions.clipwarden",
   "session-modes": ["user", "unlock-dialog"],
   "version-name": "0.1.0"

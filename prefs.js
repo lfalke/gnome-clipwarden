@@ -22,6 +22,11 @@ function spinRow(settings, key, title, subtitle, lower, upper, step = 1) {
     return row;
 }
 
+// A row that only shows text; the subtitle wraps.
+function infoRow(title, subtitle) {
+    return new Adw.ActionRow({title, subtitle, subtitle_lines: 0, activatable: false});
+}
+
 // Accelerator string such as <Super><Shift>v; applied when valid.
 function shortcutRow(settings, key) {
     const row = new Adw.EntryRow({
@@ -136,5 +141,56 @@ export default class ClipwardenPreferences extends ExtensionPreferences {
             'Oldest unpinned images are dropped when exceeded', 1, 4096, 16));
         imagesPage.add(images);
         window.add(imagesPage);
+
+        // --- About ---
+        window.add(this._aboutPage(window));
+    }
+
+    _aboutPage(window) {
+        const page = new Adw.PreferencesPage({title: 'About', icon_name: 'help-about-symbolic'});
+        const group = new Adw.PreferencesGroup({
+            title: this.metadata.name,
+            description: this.metadata.description,
+        });
+        group.add(new Adw.ActionRow({
+            title: 'Version',
+            subtitle: this.metadata['version-name'] ?? String(this.metadata.version ?? ''),
+            subtitle_selectable: true,
+        }));
+        group.add(new Adw.ActionRow({title: 'Author', subtitle: 'Lukas Falke'}));
+        const url = this.metadata.url;
+        if (url) {
+            const source = new Adw.ActionRow({
+                title: 'Source code and issues',
+                subtitle: url,
+                activatable: true,
+            });
+            source.add_suffix(new Gtk.Image({icon_name: 'adw-external-link-symbolic'}));
+            source.connect('activated', () =>
+                new Gtk.UriLauncher({uri: url}).launch(window, null, null));
+            group.add(source);
+        }
+        group.add(new Adw.ActionRow({title: 'License', subtitle: 'GPL-2.0-or-later'}));
+        page.add(group);
+
+        const privacy = new Adw.PreferencesGroup({title: 'Privacy'});
+        privacy.add(infoRow('No network access',
+            'ClipWarden never makes a network request. Nothing is sent anywhere.'));
+        privacy.add(infoRow('Memory only',
+            'Text and images stay in gnome-shell\'s memory. Nothing is written to disk, not even a cache, so the history is gone after logout, a shell restart or disabling the extension.'));
+        page.add(privacy);
+
+        const detection = new Adw.PreferencesGroup({
+            title: 'How sensitive text is recognized',
+            description: 'Recognized text is masked in the list and removed and cleared from the clipboard sooner (times on the General and Privacy pages). It is still recorded: use excluded text or apps for things that must never be.',
+        });
+        detection.add(infoRow('Password managers',
+            'Copies marked secret (x-kde-passwordManagerHint, set by KeePassXC and others) are never read or recorded, unless turned off on the Privacy page.'));
+        detection.add(infoRow('Known key and token formats',
+            'Private keys (PEM, OpenSSH, PGP), JSON Web Tokens, GitHub, GitLab, npm and Hugging Face tokens, OpenAI and Anthropic API keys, Stripe secret keys, Slack tokens, AWS access key IDs and Google API keys.'));
+        detection.add(infoRow('Generated passwords',
+            'A single word without spaces that looks random: 16 to 256 characters using at least three of lower case, upper case, digits and symbols, with little repetition; or 12 to 15 characters mixing upper case, lower case and digits, with digits in more than one place (like ADS798jh1jad). URLs, file paths and e-mail addresses are not counted.'));
+        page.add(detection);
+        return page;
     }
 }
