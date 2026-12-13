@@ -117,16 +117,23 @@ class ClipwardenIndicator extends PanelMenu.Button {
         const item = new PopupMenu.PopupBaseMenuItem();
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         let text;
-        if (entry.kind === 'image' && entry.thumb) {
-            // Fit into 32×20 logical pixels.
-            const fit = Math.min(1, 32 * scale / entry.thumb.width, 20 * scale / entry.thumb.height);
-            item.add_child(new St.Widget({
-                style_class: 'clipwarden-menu-thumb',
-                content: entry.thumb.content,
-                width: Math.round(entry.thumb.width * fit),
-                height: Math.round(entry.thumb.height * fit),
-                y_align: Clutter.ActorAlign.CENTER,
-            }));
+        if (entry.kind === 'image') {
+            if (entry.thumb) {
+                // Fit into 32×20 logical pixels.
+                const fit = Math.min(1, 32 * scale / entry.thumb.width, 20 * scale / entry.thumb.height);
+                item.add_child(new St.Widget({
+                    style_class: 'clipwarden-menu-thumb',
+                    content: entry.thumb.content,
+                    width: Math.round(entry.thumb.width * fit),
+                    height: Math.round(entry.thumb.height * fit),
+                    y_align: Clutter.ActorAlign.CENTER,
+                }));
+            } else {
+                item.add_child(new St.Icon({
+                    icon_name: 'image-x-generic-symbolic',
+                    style_class: 'popup-menu-icon',
+                }));
+            }
             text = `Image ${entry.width}×${entry.height}`;
         } else {
             item.add_child(new St.Icon({
@@ -172,6 +179,7 @@ export default class ClipwardenExtension extends Extension {
         this._pauseId = 0;
         this._clearSource = null;
         this._clearAt = 0;
+        this._clearSensitive = false;
         this._ownSensitive = false;
         this._lastSecret = false;
 
@@ -187,7 +195,9 @@ export default class ClipwardenExtension extends Extension {
 
         this._clipboard = new ClipboardMonitor(source => this._onOwnerChanged(source));
 
-        Main.wm.addKeybinding('toggle-popup', this._settings,
+        // The popup is system-modal, so the binding does not fire while it is
+        // open: it closes itself when it sees this action.
+        this.popup.toggleAction = Main.wm.addKeybinding('toggle-popup', this._settings,
             Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
             Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
             () => this.popup.toggle());
@@ -213,6 +223,9 @@ export default class ClipwardenExtension extends Extension {
         Main.sessionMode.disconnect(this._sessionId);
         Gio.DBus.system.signal_unsubscribe(this._sleepId);
         this._settingsIds.forEach(id => this._settings.disconnect(id));
+        // Nothing would clear a secret left on the clipboard: clear it now.
+        if (this._clearSource && this._clearSensitive)
+            this._clipboard.clear(this._clearSource);
         this._clipboard.destroy();
         this._removeSource('_expiryId');
         this._removeSource('_pauseId');
@@ -283,8 +296,10 @@ export default class ClipwardenExtension extends Extension {
     // Pauses for `minutes`, or until resumed when 0.
     setPaused(paused, minutes = 0) {
         const until = paused && minutes > 0 ? Math.round(Date.now() / 1000) + minutes * 60 : 0;
-        this._settings.set_int64('paused-until', until);
+        // 'changed' fires on each write and _syncPause() resets the end time
+        // while 'paused' is false, so set 'paused' first.
         this._settings.set_boolean('paused', paused);
+        this._settings.set_int64('paused-until', until);
     }
 
     // "14:35" while a timed pause runs, else null.
@@ -369,7 +384,8 @@ export default class ClipwardenExtension extends Extension {
         this._add({
             kind: 'text',
             // A hash, so the key does not keep the text alive after release.
-            key: `t:${GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, text, -1)}`,
+            // Hash the bytes: the string variant stops at the first NUL.
+            key: `t:${GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes)}`,
             text,
             size: bytes.get_size(),
             concealed,
@@ -443,13 +459,26 @@ export default class ClipwardenExtension extends Extension {
     _scheduleClear(source, sensitive) {
         if (!this._clipboard.isCurrent(source))
             return;
-        this._cancelClear();
-        const secs = this._settings.get_int(
-            sensitive ? 'sensitive-clear-seconds' : 'clipboard-clear-seconds');
+        // Secrets never stay longer than ordinary copies: take the shorter of
+        // the two timeouts (0 means never), and keep an earlier deadline
+        // already set for this copy.
+        const normal = this._settings.get_int('clipboard-clear-seconds');
+        let secs = normal;
+        if (sensitive) {
+            const secret = this._settings.get_int('sensitive-clear-seconds');
+            secs = [normal, secret].filter(v => v > 0).reduce((a, b) => Math.min(a, b), 0);
+        }
         if (secs <= 0)
+            return; // keep any timer this copy already has
+        const at = Date.now() + secs * 1000;
+        if (this._clearSource === source && this._clearId && this._clearAt <= at) {
+            this._clearSensitive ||= sensitive;
             return;
+        }
+        this._cancelClear();
         this._clearSource = source;
-        this._clearAt = Date.now() + secs * 1000;
+        this._clearAt = at;
+        this._clearSensitive = sensitive;
         this._armClear();
     }
 
@@ -472,6 +501,7 @@ export default class ClipwardenExtension extends Extension {
     _cancelClear() {
         this._removeSource('_clearId');
         this._clearSource = null;
+        this._clearSensitive = false;
     }
 
     // Ends a timed pause at its time. Also clears a stale end time once the

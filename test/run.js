@@ -153,6 +153,8 @@ test('sensitive detection: positives', () => {
         'q7#Lm2@vX9pR4.tZw',
         'ADS798jh1jad',
         'k3Rt9pQ2xW7z',
+        '/K7MDENGbPxRfiCYEXAMPLEKEYwJalrXUtnFEMI+a',
+        '/K7MDENGb/PxRfiCYEXAMPLEKEYwJalrXUtnFEMI+a',
     ])
         eq(F.looksSensitive(s), true, s);
 });
@@ -176,6 +178,8 @@ test('sensitive detection: negatives', () => {
         '2026-12-11T14',
         'Windows11Pro',
         'iPhone15ProMax',
+        '/usr/include/c++/12/bits/stl_vector.h',
+        '/home/user/.local/share/gnome-shell/extensions/clipwarden@example.org',
     ])
         eq(F.looksSensitive(s), false, s);
 });
