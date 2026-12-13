@@ -9,6 +9,7 @@
 
 import GObject from 'gi://GObject';
 import GLib from 'gi://GLib';
+import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
@@ -21,6 +22,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {History} from './lib/history.js';
 import * as Filters from './lib/filters.js';
 import * as Images from './lib/images.js';
+import {fitSize} from './lib/png.js';
 import {ClipboardMonitor, pickTextMime, pickImageMime} from './lib/clipboard.js';
 import {Popup} from './lib/popup.js';
 
@@ -68,7 +70,10 @@ export default class ClipwardenExtension extends Extension {
         this._history = new History();
         this._expiryId = 0;
         this._clearId = 0;
+        this._clearSource = null;
+        this._clearAt = 0;
         this._ownSensitive = false;
+        this._lastSecret = false;
 
         this.popup = new Popup(this);
         (Main.layoutManager.modalDialogGroup ?? Main.layoutManager.uiGroup)
@@ -90,15 +95,26 @@ export default class ClipwardenExtension extends Extension {
         // (otherwise disable() would wipe it). While locked nothing is
         // captured and the UI is hidden.
         this._sessionId = Main.sessionMode.connect('updated', () => this._onSessionUpdated());
+
+        // GLib timers stop while the system sleeps, but expiry and clearing
+        // are wall-clock deadlines: catch up on resume.
+        this._sleepId = Gio.DBus.system.signal_subscribe('org.freedesktop.login1',
+            'org.freedesktop.login1.Manager', 'PrepareForSleep', '/org/freedesktop/login1',
+            null, Gio.DBusSignalFlags.NONE, (_c, _s, _p, _i, _sig, params) => {
+                const [sleeping] = params.deepUnpack();
+                if (!sleeping)
+                    this._onResume();
+            });
     }
 
     disable() {
         Main.wm.removeKeybinding('toggle-popup');
         Main.sessionMode.disconnect(this._sessionId);
+        Gio.DBus.system.signal_unsubscribe(this._sleepId);
         this._settingsIds.forEach(id => this._settings.disconnect(id));
         this._clipboard.destroy();
         this._removeSource('_expiryId');
-        this._removeSource('_clearId');
+        this._cancelClear();
 
         this.popup.destroy();
         this.popup = null;
@@ -114,6 +130,7 @@ export default class ClipwardenExtension extends Extension {
     // --- controller API used by the popup and indicator ---
 
     entries() {
+        this._pruneExpired();
         return this._history.list();
     }
 
@@ -122,6 +139,11 @@ export default class ClipwardenExtension extends Extension {
     }
 
     activate(entry) {
+        this._pruneExpired();
+        if (!this._history.get(entry.id)) {
+            this._changed(); // expired while the popup was open
+            return;
+        }
         this._history.touch(entry.id, Date.now());
         this._ownSensitive = entry.concealed;
         if (entry.kind === 'image')
@@ -163,14 +185,26 @@ export default class ClipwardenExtension extends Extension {
     // --- capture ---
 
     _onOwnerChanged(source) {
-        this._removeSource('_clearId');
+        this._cancelClear();
         if (!source)
+            return; // keep _lastSecret: a restored copy may follow
+        if (this._clipboard.isBlank(source)) {
+            this._lastSecret = false; // our clear; nothing left to protect
             return;
+        }
 
         const own = this._clipboard.isOwn(source);
         const mimes = own ? [] : this._clipboard.mimetypes(source);
-        const secret = Filters.hasSecretHint(mimes);
+        let secret = Filters.hasSecretHint(mimes);
+        // When the owner of a secret copy goes away (the password manager
+        // clears it or exits), mutter's clipboard manager puts its saved copy
+        // back as a text-only memory source, without the secret hint. Treat
+        // such a copy following a secret one as secret too.
+        if (!secret && this._lastSecret && this._clipboard.isForeignMemory(source) &&
+            pickTextMime(mimes) && !mimes.some(m => m.toLowerCase().startsWith('image/')))
+            secret = true;
         const sensitive = secret || (own && this._ownSensitive);
+        this._lastSecret = sensitive;
         this._scheduleClear(source, sensitive);
 
         if (own || Main.sessionMode.isLocked || this.isPaused())
@@ -210,7 +244,8 @@ export default class ClipwardenExtension extends Extension {
 
         this._add({
             kind: 'text',
-            key: `t:${text}`,
+            // A hash, so the key does not keep the text alive after release.
+            key: `t:${GLib.compute_checksum_for_string(GLib.ChecksumType.SHA256, text, -1)}`,
             text,
             size: bytes.get_size(),
             concealed,
@@ -223,21 +258,34 @@ export default class ClipwardenExtension extends Extension {
         const bytes = await this._clipboard.read(source, mime, limit);
         if (!bytes || bytes.get_size() === 0 || !this._history)
             return;
-        const hash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
-        const pixbuf = Images.decode(bytes);
-        if (!pixbuf)
+        const budget = this._limits().imageBudgetBytes;
+        if (budget > 0 && bytes.get_size() > budget)
+            return; // could only be stored by evicting every other image
+
+        // Check the dimensions before decoding anything.
+        const size = Images.pngSize(bytes);
+        if (!size || size.width * size.height > Images.MAX_PIXELS)
+            return;
+        const fit = fitSize(size.width, size.height, PREVIEW_PX, PREVIEW_PX);
+        const pixbuf = await Images.decodeAsync(bytes, fit.width, fit.height);
+        if (!pixbuf || !this._history)
             return;
 
+        const hash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
+        const preview = Images.toContent(pixbuf, PREVIEW_PX, PREVIEW_PX);
+        const thumb = Images.toContent(pixbuf, THUMB_PX, THUMB_PX);
         this._add({
             kind: 'image',
             key: `i:${hash}`,
             mime,
             bytes,
             size: bytes.get_size(),
-            width: pixbuf.get_width(),
-            height: pixbuf.get_height(),
-            thumb: Images.toContent(pixbuf, THUMB_PX, THUMB_PX),
-            preview: Images.toContent(pixbuf, PREVIEW_PX, PREVIEW_PX),
+            // What the entry really holds, for the image budget.
+            memSize: bytes.get_size() + (preview?.bytes ?? 0) + (thumb?.bytes ?? 0),
+            width: size.width,
+            height: size.height,
+            thumb,
+            preview,
             concealed: false,
             app: app?.name ?? '',
         });
@@ -247,7 +295,7 @@ export default class ClipwardenExtension extends Extension {
         const {entry, isNew, removed} = this._history.add(item, Date.now(), this._limits());
         if (!isNew)
             this._release(item); // keep the existing entry's content
-        removed.filter(e => e !== entry).forEach(e => this._release(e));
+        removed.forEach(e => this._release(e));
         this._changed();
     }
 
@@ -266,18 +314,40 @@ export default class ClipwardenExtension extends Extension {
     // --- timers ---
 
     // Empties the clipboard after the configured time, unless something else
-    // was copied in the meantime.
+    // was copied in the meantime. Does nothing if `source` no longer owns the
+    // clipboard, so a late capture cannot replace a newer copy's timer.
     _scheduleClear(source, sensitive) {
-        this._removeSource('_clearId');
+        if (!this._clipboard.isCurrent(source))
+            return;
+        this._cancelClear();
         const secs = this._settings.get_int(
             sensitive ? 'sensitive-clear-seconds' : 'clipboard-clear-seconds');
         if (secs <= 0)
             return;
+        this._clearSource = source;
+        this._clearAt = Date.now() + secs * 1000;
+        this._armClear();
+    }
+
+    _armClear() {
+        this._removeSource('_clearId');
+        const secs = Math.max(1, Math.ceil((this._clearAt - Date.now()) / 1000));
         this._clearId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, secs, () => {
             this._clearId = 0;
-            this._clipboard.clear(source);
+            this._clearNow();
             return GLib.SOURCE_REMOVE;
         });
+    }
+
+    _clearNow() {
+        const source = this._clearSource;
+        this._cancelClear();
+        this._clipboard.clear(source);
+    }
+
+    _cancelClear() {
+        this._removeSource('_clearId');
+        this._clearSource = null;
     }
 
     _scheduleExpiry() {
@@ -312,6 +382,16 @@ export default class ClipwardenExtension extends Extension {
         };
     }
 
+    // Removes expired entries without refreshing the popup (safe to call from
+    // entries()).
+    _pruneExpired() {
+        const removed = this._history.prune(Date.now(), this._limits());
+        if (removed.length === 0)
+            return;
+        removed.forEach(e => this._release(e));
+        this._scheduleExpiry();
+    }
+
     _applyLimits() {
         const limits = this._limits();
         const now = Date.now();
@@ -322,6 +402,7 @@ export default class ClipwardenExtension extends Extension {
 
     // Drops references to an entry's content so it can be freed.
     _release(entry) {
+        entry.key = '';
         entry.text = '';
         entry.bytes = null;
         entry.thumb = null;
@@ -355,6 +436,16 @@ export default class ClipwardenExtension extends Extension {
         }
         if (this._indicator)
             this._indicator.visible = !Main.sessionMode.isLocked;
+    }
+
+    _onResume() {
+        if (this._clearSource) {
+            if (Date.now() >= this._clearAt)
+                this._clearNow();
+            else
+                this._armClear();
+        }
+        this._applyLimits(); // prunes and reschedules expiry
     }
 
     _onSessionUpdated() {

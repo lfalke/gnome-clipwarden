@@ -131,7 +131,7 @@ export default class ClipwardenPreferences extends ExtensionPreferences {
         const imagesPage = new Adw.PreferencesPage({title: 'Images', icon_name: 'image-x-generic-symbolic'});
         const images = new Adw.PreferencesGroup({title: 'Images'});
         images.add(switchRow(s, 'capture-images', 'Record images'));
-        images.add(spinRow(s, 'max-image-mb', 'Largest image (MiB)', 'Bigger images are not recorded', 1, 256));
+        images.add(spinRow(s, 'max-image-mb', 'Largest image (MiB)', 'Bigger images are not recorded', 1, 32));
         images.add(spinRow(s, 'image-budget-mb', 'Memory for images (MiB)',
             'Oldest unpinned images are dropped when exceeded', 1, 4096, 16));
         imagesPage.add(images);

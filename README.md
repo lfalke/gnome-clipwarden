@@ -28,6 +28,11 @@ away from secrets and cleans up after itself.
   checked against the *focused* window when the copy happens, so a copy made
   by a background app slips through. The secret hint is the reliable path for
   password managers.
+- Only PNG images are recorded (every common app offers PNG when copying an
+  image), and none above 40 megapixels: the size is checked from the header
+  before decoding.
+- Clearing puts an empty text on the clipboard rather than removing it, as
+  mutter's clipboard manager would otherwise restore the old content.
 - JavaScript cannot wipe memory. Removed entries are dropped and freed by the
   garbage collector, not overwritten.
 - The heuristic for sensitive-looking text guesses. It masks and shortens the

@@ -4,6 +4,7 @@ import System from 'system';
 import {History} from '../lib/history.js';
 import * as F from '../lib/filters.js';
 import * as Fmt from '../lib/format.js';
+import * as Png from '../lib/png.js';
 
 let failures = 0, count = 0;
 function test(name, fn) {
@@ -96,6 +97,22 @@ test('image budget evicts oldest unpinned images', () => {
     eq(texts(h), ['i:1', 'i:3', 'x']);
 });
 
+test('image larger than the budget evicts only itself', () => {
+    const h = new History();
+    h.add(img('1', 40), 1, {imageBudgetBytes: 100});
+    h.add(img('2', 40), 2, {imageBudgetBytes: 100});
+    const r = h.add(img('3', 160), 3, {imageBudgetBytes: 100});
+    eq(r.removed.map(e => e.key), ['i:3']);
+    eq(texts(h), ['i:2', 'i:1']);
+});
+
+test('image budget counts memSize when set', () => {
+    const h = new History();
+    h.add({...img('1', 10), memSize: 60}, 1);
+    const r = h.add({...img('2', 10), memSize: 60}, 2, {imageBudgetBytes: 100});
+    eq(r.removed.map(e => e.key), ['i:1']);
+});
+
 test('re-copy keeps concealed flag sticky', () => {
     const h = new History();
     h.add(t('a', {concealed: true}), 1);
@@ -129,6 +146,10 @@ test('sensitive detection: positives', () => {
         'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U',
         'q7#Lm2$vX9pR4!tZw8Kd',
         'glpat-xxxxxxxxxxxxxxxxxxxx',
+        '/Xk9#mP2qL!vR7$w4',
+        '.q7#Lm2$vX9pR4!tZ',
+        '~q7#Lm2$vX9pR4!tZ',
+        'q7#Lm2@vX9pR4.tZw',
     ])
         eq(F.looksSensitive(s), true, s);
 });
@@ -143,6 +164,9 @@ test('sensitive detection: negatives', () => {
         'Lorem ipsum dolor sit amet, consectetur adipiscing elit',
         'aaaaaaaaaaaaaaaaaaaaAAAAAAAA1111',
         'git commit --amend --no-edit',
+        '~/.config/Some-App/settings2.json',
+        './build/Release/app-x86_64.AppImage',
+        'first.Last+tag2@sub.example.org',
     ])
         eq(F.looksSensitive(s), false, s);
 });
@@ -162,6 +186,17 @@ test('app exclusion', () => {
     eq(F.isAppExcluded(term, ['org.gnome.Ptyxis']), true);
     eq(F.isAppExcluded(term, ['ptyx']), false);
     eq(F.isAppExcluded(null, ['x']), false);
+});
+
+// --- PNG ---
+test('png header', () => {
+    const head = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+        0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x4e, 0x20, 0, 0, 0x04, 0x38]);
+    eq(JSON.stringify(Png.pngSize(head)), '{"width":20000,"height":1080}');
+    eq(Png.pngSize(head.slice(0, 20)), null);
+    eq(Png.pngSize(new Uint8Array(24)), null);
+    eq(JSON.stringify(Png.fitSize(1800, 900, 900, 900)), '{"width":900,"height":450}');
+    eq(JSON.stringify(Png.fitSize(100, 50, 900, 900)), '{"width":100,"height":50}');
 });
 
 // --- Format ---

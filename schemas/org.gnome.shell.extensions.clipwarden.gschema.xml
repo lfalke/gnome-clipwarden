@@ -71,7 +71,7 @@
       <summary>Record copied images</summary>
     </key>
     <key name="max-image-mb" type="i">
-      <range min="1" max="256"/>
+      <range min="1" max="32"/>
       <default>16</default>
       <summary>Ignore images larger than this (MiB)</summary>
     </key>
