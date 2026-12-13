@@ -23,6 +23,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {History} from './lib/history.js';
 import * as Filters from './lib/filters.js';
+import {contentKey, clearSeconds} from './lib/capture.js';
 import * as Images from './lib/images.js';
 import * as Fmt from './lib/format.js';
 import {fitSize} from './lib/png.js';
@@ -383,9 +384,7 @@ export default class ClipwardenExtension extends Extension {
 
         this._add({
             kind: 'text',
-            // A hash, so the key does not keep the text alive after release.
-            // Hash the bytes: the string variant stops at the first NUL.
-            key: `t:${GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes)}`,
+            key: contentKey('t', bytes),
             text,
             size: bytes.get_size(),
             concealed,
@@ -411,12 +410,11 @@ export default class ClipwardenExtension extends Extension {
         if (!pixbuf || !this._history)
             return;
 
-        const hash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
         const preview = Images.toContent(pixbuf, PREVIEW_PX, PREVIEW_PX);
         const thumb = Images.toContent(pixbuf, THUMB_PX, THUMB_PX);
         this._add({
             kind: 'image',
-            key: `i:${hash}`,
+            key: contentKey('i', bytes),
             mime,
             bytes,
             size: bytes.get_size(),
@@ -459,15 +457,9 @@ export default class ClipwardenExtension extends Extension {
     _scheduleClear(source, sensitive) {
         if (!this._clipboard.isCurrent(source))
             return;
-        // Secrets never stay longer than ordinary copies: take the shorter of
-        // the two timeouts (0 means never), and keep an earlier deadline
-        // already set for this copy.
-        const normal = this._settings.get_int('clipboard-clear-seconds');
-        let secs = normal;
-        if (sensitive) {
-            const secret = this._settings.get_int('sensitive-clear-seconds');
-            secs = [normal, secret].filter(v => v > 0).reduce((a, b) => Math.min(a, b), 0);
-        }
+        // Keep an earlier deadline already set for this copy.
+        const secs = clearSeconds(this._settings.get_int('clipboard-clear-seconds'),
+            this._settings.get_int('sensitive-clear-seconds'), sensitive);
         if (secs <= 0)
             return; // keep any timer this copy already has
         const at = Date.now() + secs * 1000;

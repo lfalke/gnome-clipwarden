@@ -6,6 +6,8 @@ import * as F from '../lib/filters.js';
 import * as Fmt from '../lib/format.js';
 import * as Png from '../lib/png.js';
 import * as D from '../lib/duration.js';
+import GLib from 'gi://GLib';
+import {contentKey, clearSeconds} from '../lib/capture.js';
 
 let failures = 0, count = 0;
 function test(name, fn) {
@@ -213,6 +215,25 @@ test('disabled detectors', () => {
 });
 
 // --- Durations ---
+// --- Capture ---
+const bytesOf = str => new GLib.Bytes(new TextEncoder().encode(str));
+
+test('content key hashes all bytes, past a NUL', () => {
+    eq(contentKey('t', bytesOf('a\0b')) === contentKey('t', bytesOf('a\0c')), false);
+    eq(contentKey('t', bytesOf('a\0b')), contentKey('t', bytesOf('a\0b')));
+    eq(contentKey('t', bytesOf('x')) === contentKey('i', bytesOf('x')), false, 'prefix');
+});
+
+test('clear timeout: secrets never longer than normal copies', () => {
+    eq(clearSeconds(300, 30, false), 300, 'normal copy');
+    eq(clearSeconds(0, 30, false), 0, 'normal never');
+    eq(clearSeconds(300, 30, true), 30, 'secret shorter');
+    eq(clearSeconds(10, 30, true), 10, 'normal shorter');
+    eq(clearSeconds(300, 0, true), 300, 'secret never falls back');
+    eq(clearSeconds(0, 30, true), 30, 'only secret set');
+    eq(clearSeconds(0, 0, true), 0, 'both never');
+});
+
 test('duration ladder', () => {
     const s = D.ladder(86400);
     eq(s.slice(0, 3), [0, 5, 10]);
