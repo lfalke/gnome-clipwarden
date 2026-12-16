@@ -23,11 +23,13 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
 import {History} from './lib/history.js';
 import * as Filters from './lib/filters.js';
-import {contentKey, clearSeconds} from './lib/capture.js';
+import {
+    contentKey, clearSeconds, pickTextMime, pickImageMime, isRestoredSecret,
+} from './lib/capture.js';
 import * as Images from './lib/images.js';
 import * as Fmt from './lib/format.js';
 import {fitSize} from './lib/png.js';
-import {ClipboardMonitor, pickTextMime, pickImageMime} from './lib/clipboard.js';
+import {ClipboardMonitor} from './lib/clipboard.js';
 import {Popup} from './lib/popup.js';
 
 const THUMB_PX = 112;     // stored thumbnail, longest side (device pixels)
@@ -334,16 +336,17 @@ export default class ClipwardenExtension extends Extension {
 
         const own = this._clipboard.isOwn(source);
         const mimes = own ? [] : this._clipboard.mimetypes(source);
-        let secret = Filters.hasSecretHint(mimes);
-        // When the owner of a secret copy goes away (the password manager
-        // clears it or exits), mutter's clipboard manager puts its saved copy
-        // back as a text-only memory source, without the secret hint. Treat
-        // such a copy following a secret one as secret too.
-        if (!secret && this._lastSecret && this._clipboard.isForeignMemory(source) &&
-            pickTextMime(mimes) && !mimes.some(m => m.toLowerCase().startsWith('image/')))
-            secret = true;
+        // The password manager cleared its secret copy or exited, and
+        // mutter's clipboard manager put its saved copy back. Finish the
+        // clear the password manager asked for.
+        if (isRestoredSecret(this._lastSecret, this._clipboard.isForeignMemory(source), mimes)) {
+            this._clearSoon(source);
+            return;
+        }
+        const secret = Filters.hasSecretHint(mimes);
         const sensitive = secret || (own && this._ownSensitive);
-        this._lastSecret = sensitive;
+        // Only a password manager's copy: mutter restores nothing of our own.
+        this._lastSecret = secret;
         this._scheduleClear(source, sensitive);
 
         if (own || Main.sessionMode.isLocked || this.isPaused())
@@ -478,6 +481,21 @@ export default class ClipwardenExtension extends Extension {
         this._removeSource('_clearId');
         const secs = Math.max(1, Math.ceil((this._clearAt - Date.now()) / 1000));
         this._clearId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, secs, () => {
+            this._clearId = 0;
+            this._clearNow();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // Clears `source` right away, from the main loop rather than inside the
+    // owner-changed emission. Counts as a pending secret clear, so disable()
+    // still clears it.
+    _clearSoon(source) {
+        this._cancelClear();
+        this._clearSource = source;
+        this._clearAt = Date.now();
+        this._clearSensitive = true;
+        this._clearId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._clearId = 0;
             this._clearNow();
             return GLib.SOURCE_REMOVE;

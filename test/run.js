@@ -7,7 +7,9 @@ import * as Fmt from '../lib/format.js';
 import * as Png from '../lib/png.js';
 import * as D from '../lib/duration.js';
 import GLib from 'gi://GLib';
-import {contentKey, clearSeconds} from '../lib/capture.js';
+import {
+    contentKey, clearSeconds, pickTextMime, pickImageMime, isRestoredSecret,
+} from '../lib/capture.js';
 
 let failures = 0, count = 0;
 function test(name, fn) {
@@ -232,6 +234,25 @@ test('clear timeout: secrets never longer than normal copies', () => {
     eq(clearSeconds(300, 0, true), 300, 'secret never falls back');
     eq(clearSeconds(0, 30, true), 30, 'only secret set');
     eq(clearSeconds(0, 0, true), 0, 'both never');
+});
+
+test('text and image mime choice', () => {
+    eq(pickTextMime(['TEXT', 'text/plain', 'text/plain;charset=utf-8']), 'text/plain;charset=utf-8');
+    eq(pickTextMime(['UTF8_STRING', 'text/plain']), 'UTF8_STRING');
+    eq(pickTextMime(['text/plain;charset=iso-8859-1']), 'text/plain;charset=iso-8859-1');
+    eq(pickTextMime(['image/png', 'text/html']), null);
+    eq(pickImageMime(['image/jpeg', 'IMAGE/PNG']), 'IMAGE/PNG');
+    eq(pickImageMime(['image/jpeg']), null);
+});
+
+test('restored copy after a secret one', () => {
+    const text = ['text/plain;charset=utf-8'];
+    eq(isRestoredSecret(true, true, text), true, 'restored text');
+    eq(isRestoredSecret(false, true, text), false, 'previous copy not secret');
+    eq(isRestoredSecret(true, false, text), false, 'not a foreign memory source');
+    eq(isRestoredSecret(true, true, ['image/png']), false, 'image only');
+    eq(isRestoredSecret(true, true, [...text, 'image/png']), false, 'text with image');
+    eq(isRestoredSecret(true, true, []), false, 'no mimetypes');
 });
 
 test('duration ladder', () => {
