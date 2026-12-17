@@ -1,7 +1,9 @@
-# ClipWarden
+# <img src="assets/icon.png" width="48" height="48" alt="" align="top"> ClipWarden
 
 Clipboard history for GNOME Shell 50 that keeps everything in memory, stays
 away from secrets and cleans up after itself.
+
+<img src="assets/history-screenshot.png" width="968" alt="The history popup">
 
 - **Popup** (no shortcut by default: set one in the settings, e.g.
   `Super+Shift+V`): search, list on the left, full preview of text
