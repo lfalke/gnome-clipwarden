@@ -5,7 +5,7 @@
 
     <!-- General -->
     <key name="toggle-popup" type="as">
-      <default><![CDATA[['<Super><Shift>v']]]></default>
+      <default><![CDATA[[]]]></default>
       <summary>Shortcut to open the history popup</summary>
     </key>
     <key name="show-indicator" type="b">

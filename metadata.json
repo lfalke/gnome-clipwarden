@@ -1,7 +1,7 @@
 {
   "uuid": "clipwarden@lfalke",
   "name": "ClipWarden",
-  "description": "Memory-only clipboard history with a searchable popup, pinned entries and image support. Never records copies a password manager flags as secret, hides sensitive-looking text and clears the clipboard after a timeout.",
+  "description": "Clipboard history kept in memory only, with a searchable popup, pinned entries and image support. Reads every copy to record it, except copies a password manager flags as secret. Hides sensitive-looking text and clears the clipboard after a timeout. Set a shortcut for the popup in the settings.",
   "shell-version": ["50"],
   "url": "https://github.com/lfalke/gnome-clipwarden",
   "settings-schema": "org.gnome.shell.extensions.clipwarden",

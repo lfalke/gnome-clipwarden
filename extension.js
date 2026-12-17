@@ -198,16 +198,8 @@ export default class ClipwardenExtension extends Extension {
 
         this._clipboard = new ClipboardMonitor(source => this._onOwnerChanged(source));
 
-        // The popup is system-modal, so the binding does not fire while it is
-        // open: it closes itself when it sees this action.
-        this.popup.toggleAction = Main.wm.addKeybinding('toggle-popup', this._settings,
-            Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
-            () => this.popup.toggle());
-
-        // unlock-dialog session mode keeps the history across a screen lock
-        // (otherwise disable() would wipe it). While locked nothing is
-        // captured and the UI is hidden.
+        this._keybindingAdded = false;
+        this._syncKeybinding();
         this._sessionId = Main.sessionMode.connect('updated', () => this._onSessionUpdated());
 
         // GLib timers stop while the system sleeps, but expiry and clearing
@@ -221,8 +213,12 @@ export default class ClipwardenExtension extends Extension {
             });
     }
 
+    // ClipWarden uses the unlock-dialog session mode so that locking the
+    // screen does not call disable(), which would wipe the memory-only
+    // history. While locked nothing is captured, the popup is closed, the
+    // indicator is hidden and the keybinding is removed (_onSessionUpdated).
     disable() {
-        Main.wm.removeKeybinding('toggle-popup');
+        this._removeKeybinding();
         Main.sessionMode.disconnect(this._sessionId);
         Gio.DBus.system.signal_unsubscribe(this._sleepId);
         this._settingsIds.forEach(id => this._settings.disconnect(id));
@@ -640,8 +636,35 @@ export default class ClipwardenExtension extends Extension {
         this._syncPause();
     }
 
+    // Only while unlocked: no keyboard handling on the lock screen.
+    _syncKeybinding() {
+        if (Main.sessionMode.isLocked) {
+            this._removeKeybinding();
+            return;
+        }
+        if (this._keybindingAdded)
+            return;
+        // The popup is system-modal, so the binding does not fire while it is
+        // open: it closes itself when it sees this action.
+        this.popup.toggleAction = Main.wm.addKeybinding('toggle-popup', this._settings,
+            Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW,
+            () => this.popup.toggle());
+        this._keybindingAdded = true;
+    }
+
+    _removeKeybinding() {
+        if (!this._keybindingAdded)
+            return;
+        Main.wm.removeKeybinding('toggle-popup');
+        this._keybindingAdded = false;
+        if (this.popup)
+            this.popup.toggleAction = null;
+    }
+
     _onSessionUpdated() {
         const locked = Main.sessionMode.isLocked;
+        this._syncKeybinding();
         if (locked) {
             this.popup.close();
             if (this._settings.get_boolean('clear-on-lock'))

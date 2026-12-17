@@ -3,7 +3,8 @@
 Clipboard history for GNOME Shell 50 that keeps everything in memory, stays
 away from secrets and cleans up after itself.
 
-- **Popup** (`Super+Shift+V`): search, list on the left, full preview of text
+- **Popup** (no shortcut by default: set one in the settings, e.g.
+  `Super+Shift+V`): search, list on the left, full preview of text
   or image on the right. Keyboard driven: `↑↓` select, `↵` copy, `Ctrl+P` pin,
   `Ctrl+R` reveal a hidden entry, `Shift+Del` remove, `Esc` close.
 - **Panel menu**: the 5 most recent copies, click one to copy it again.
