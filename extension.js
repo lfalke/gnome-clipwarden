@@ -66,7 +66,7 @@ class ClipwardenIndicator extends PanelMenu.Button {
         // menu holds no clipboard content while closed.
         this._recent = new PopupMenu.PopupMenuSection();
         this.menu.addMenuItem(this._recent);
-        this.menu.connect('open-state-changed', (_menu, isOpen) => {
+        this._menuOpenId = this.menu.connect('open-state-changed', (_menu, isOpen) => {
             if (isOpen)
                 this._fillRecent();
             else
@@ -96,6 +96,18 @@ class ClipwardenIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(prefs);
 
         this.sync();
+    }
+
+    destroy() {
+        this.menu.disconnect(this._menuOpenId);
+        this._recent.destroy();
+        this._recent = null;
+        this._pause.destroy();
+        this._pause = null;
+        this._resume.destroy();
+        this._resume = null;
+        this._ext = null;
+        super.destroy();
     }
 
     _fillRecent() {
@@ -226,8 +238,14 @@ export default class ClipwardenExtension extends Extension {
         if (this._clearSource && this._clearSensitive)
             this._clipboard.clear(this._clearSource);
         this._clipboard.destroy();
-        this._removeSource('_expiryId');
-        this._removeSource('_pauseId');
+        if (this._expiryId) {
+            GLib.Source.remove(this._expiryId);
+            this._expiryId = 0;
+        }
+        if (this._pauseId) {
+            GLib.Source.remove(this._pauseId);
+            this._pauseId = 0;
+        }
         this._cancelClear();
 
         this.popup.destroy();
@@ -474,7 +492,10 @@ export default class ClipwardenExtension extends Extension {
     }
 
     _armClear() {
-        this._removeSource('_clearId');
+        if (this._clearId) {
+            GLib.Source.remove(this._clearId);
+            this._clearId = 0;
+        }
         const secs = Math.max(1, Math.ceil((this._clearAt - Date.now()) / 1000));
         this._clearId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, secs, () => {
             this._clearId = 0;
@@ -487,10 +508,11 @@ export default class ClipwardenExtension extends Extension {
     // owner-changed emission. Counts as a pending secret clear, so disable()
     // still clears it.
     _clearSoon(source) {
-        this._cancelClear();
         this._clearSource = source;
         this._clearAt = Date.now();
         this._clearSensitive = true;
+        if (this._clearId)
+            GLib.Source.remove(this._clearId);
         this._clearId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._clearId = 0;
             this._clearNow();
@@ -505,7 +527,10 @@ export default class ClipwardenExtension extends Extension {
     }
 
     _cancelClear() {
-        this._removeSource('_clearId');
+        if (this._clearId) {
+            GLib.Source.remove(this._clearId);
+            this._clearId = 0;
+        }
         this._clearSource = null;
         this._clearSensitive = false;
     }
@@ -513,7 +538,10 @@ export default class ClipwardenExtension extends Extension {
     // Ends a timed pause at its time. Also clears a stale end time once the
     // pause is over, however it ended.
     _syncPause() {
-        this._removeSource('_pauseId');
+        if (this._pauseId) {
+            GLib.Source.remove(this._pauseId);
+            this._pauseId = 0;
+        }
         const paused = this._settings.get_boolean('paused');
         const until = this._settings.get_int64('paused-until');
         if (!paused) {
@@ -536,7 +564,10 @@ export default class ClipwardenExtension extends Extension {
     }
 
     _scheduleExpiry() {
-        this._removeSource('_expiryId');
+        if (this._expiryId) {
+            GLib.Source.remove(this._expiryId);
+            this._expiryId = 0;
+        }
         const next = this._history.nextExpiry(this._limits());
         if (next === null)
             return;
@@ -547,12 +578,6 @@ export default class ClipwardenExtension extends Extension {
             this._changed();
             return GLib.SOURCE_REMOVE;
         });
-    }
-
-    _removeSource(field) {
-        if (this[field])
-            GLib.source_remove(this[field]);
-        this[field] = 0;
     }
 
     // --- housekeeping ---

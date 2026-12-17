@@ -6,5 +6,5 @@
   "url": "https://github.com/lfalke/gnome-clipwarden",
   "settings-schema": "org.gnome.shell.extensions.clipwarden",
   "session-modes": ["user", "unlock-dialog"],
-  "version-name": "0.1.0"
+  "version-name": "0.1.1"
 }
