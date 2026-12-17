@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- board -->
+  <rect x="36" y="28" width="160" height="208" rx="18" fill="#865e3c"/>
+  <!-- paper -->
+  <rect x="52" y="52" width="128" height="168" rx="6" fill="#f6f5f4"/>
+  <rect x="70" y="84" width="92" height="10" rx="5" fill="#c0bfbc"/>
+  <rect x="70" y="108" width="76" height="10" rx="5" fill="#c0bfbc"/>
+  <rect x="70" y="132" width="88" height="10" rx="5" fill="#c0bfbc"/>
+  <rect x="70" y="156" width="48" height="10" rx="5" fill="#c0bfbc"/>
+  <!-- clip -->
+  <rect x="80" y="16" width="72" height="40" rx="10" fill="#9a9996"/>
+  <rect x="88" y="24" width="56" height="20" rx="6" fill="#deddda"/>
+  <!-- shield -->
+  <path d="M180 120 L228 138 V172 C228 204 208 226 180 240 C152 226 132 204 132 172 V138 Z"
+        fill="#3584e4" stroke="#f6f5f4" stroke-width="8" stroke-linejoin="round"/>
+  <!-- keyhole -->
+  <circle cx="180" cy="168" r="12" fill="#f6f5f4"/>
+  <path d="M174 172 H186 L190 204 H170 Z" fill="#f6f5f4"/>
+</svg>
